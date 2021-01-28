@@ -11,7 +11,6 @@ import warnings
 import numpy as np
 import torch
 from collections import namedtuple
-from skimage import io
 from PIL import Image
 from src.phase_net.phase_net import PhaseNet
 
@@ -37,18 +36,15 @@ def interp(args):
 
     # Import images
     img_1 = np.array(Image.open(args.first_frame))
-    img_g = np.array(Image.open(args.output_frame))
     img_2 = np.array(Image.open(args.second_frame))
     shape_r = img_1.shape
 
     # Normalize and pad images
     img_1 = pad_img(img_1/255)
-    img_g = pad_img(img_g/255)
     img_2 = pad_img(img_2/255)
     
     # To tensors
     img_1 = rgb2lab(torch.as_tensor(img_1).permute(2, 0, 1).float()).to(device)
-    img_g = rgb2lab(torch.as_tensor(img_g).permute(2, 0, 1).float()).to(device)
     img_2 = rgb2lab(torch.as_tensor(img_2).permute(2, 0, 1).float()).to(device)
 
 
