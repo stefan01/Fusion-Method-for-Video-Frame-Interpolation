@@ -75,8 +75,7 @@ for c in range(3):
 result = torch.cat(result, 0)
 img_p = lab2rgb(result)
 
-print(img_p.shape)
 img_p = img_p[:, :shape_r[0], :shape_r[1]]
-print(img_p.shape)
+
 # Show frame
 transforms.ToPILImage()(img_p).show()
