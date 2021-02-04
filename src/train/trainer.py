@@ -24,7 +24,7 @@ class Trainer:
     """
 
     def __init__(self, args, train_loader, my_model, my_pyr, lr=0.001,
-                weight_decay=0.0, start_epoch=0, out_dir='.', m=0):
+                weight_decay=0.0, start_epoch=0, out_dir='.', m=0, m_update=100):
         self.args = args
         self.train_loader = train_loader
         self.max_step = self.train_loader.__len__()
@@ -33,7 +33,7 @@ class Trainer:
         self.current_epoch = start_epoch
         self.device = my_pyr.device
         self.m = m
-        self.m_update = 100
+        self.m_update = m_update
         self.out_dir = out_dir
 
         self.optimizer = torch.optim.Adam(self.model.parameters(),
@@ -85,10 +85,10 @@ class Trainer:
                 ada_pred = ada_pred.reshape(-1, ada_pred.shape[2], ada_pred.shape[3]).to(self.device).float()
 
         # Depending on modus (Fusion: concat adacof and phasenet images) concat number of images.
-        if self.args.mode == 'fusion' and self.args.model == 1:
+        if self.args.mode == 'fusion' and self.args.model == 0:
             img_batch = torch.cat((lab_frame1, lab_frame2, ada_frame1, ada_frame2, target), 0)
             num_vals = 5
-        elif self.args.mode == 'fusion' and self.args.model == 2:
+        elif self.args.mode == 'fusion' and self.args.model == 1:
             img_batch = torch.cat((lab_frame1, lab_frame2, ada_pred, target), 0)
             num_vals = 4
         elif self.args.mode == 'phase':
