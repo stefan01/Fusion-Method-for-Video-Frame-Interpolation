@@ -23,16 +23,22 @@ parser = argparse.ArgumentParser(description='Two-frame Interpolation')
 
 parser.add_argument('--gpu_id', type=int, default=0)
 
-parser.add_argument('--adacof_model', type=str, default='src.fusion_net.fusion_adacofnet')
-parser.add_argument('--adacof_checkpoint', type=str, default='./src/adacof/checkpoint/kernelsize_5/ckpt.pth')
-parser.add_argument('--adacof_config', type=str, default='./src/adacof/checkpoint/kernelsize_5/config.txt')
+parser.add_argument('--adacof_model', type=str,
+                    default='src.fusion_net.fusion_adacofnet')
+parser.add_argument('--adacof_checkpoint', type=str,
+                    default='./src/adacof/checkpoint/kernelsize_5/ckpt.pth')
+parser.add_argument('--adacof_config', type=str,
+                    default='./src/adacof/checkpoint/kernelsize_5/config.txt')
 parser.add_argument('--adacof_kernel_size', type=int, default=5)
 parser.add_argument('--adacof_dilation', type=int, default=1)
 
-parser.add_argument('--checkpoint', type=str, default='./src/fusion_net/fusion_net1.pt')
+parser.add_argument('--checkpoint', type=str,
+                    default='./src/fusion_net/fusion_net1.pt')
 
-parser.add_argument('--first_frame', type=str, default='./sample_twoframe/0.png')
-parser.add_argument('--second_frame', type=str, default='./sample_twoframe/1.png')
+parser.add_argument('--first_frame', type=str,
+                    default='./sample_twoframe/0.png')
+parser.add_argument('--second_frame', type=str,
+                    default='./sample_twoframe/1.png')
 parser.add_argument('--output_frame', type=str, default='./output.png')
 
 parser.add_argument('--model', type=int, default=1)
@@ -41,13 +47,16 @@ parser.add_argument('--high_level', action='store_true')
 
 transform = transforms.Compose([transforms.ToTensor()])
 
+
 def to_variable(x):
     if torch.cuda.is_available():
         x = x.cuda()
     return Variable(x)
 
+
 def main(loaded_adacof_model, loaded_fusion_net):
     interp(parser.parse_args(), loaded_fusion_net)
+
 
 def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=False):
     torch.cuda.set_device(args.gpu_id)
@@ -68,7 +77,8 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
         )
         adacof_model = Model(adacof_args)
         adacof_model.eval()
-        checkpoint = torch.load(args.adacof_checkpoint, map_location=torch.device('cpu'))
+        checkpoint = torch.load(args.adacof_checkpoint,
+                                map_location=torch.device('cpu'))
         adacof_model.load(checkpoint['state_dict'])
 
     # Import images
@@ -78,26 +88,33 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
 
     with torch.no_grad():
         frame_out1, frame_out2, ada_res, uncertainty_mask = adacof_model(
-            torch.as_tensor(img_1).permute(2, 0, 1).float().unsqueeze(0).to(device)/255,
+            torch.as_tensor(img_1).permute(
+                2, 0, 1).float().unsqueeze(0).to(device)/255,
             torch.as_tensor(img_2).permute(2, 0, 1).float().unsqueeze(0).to(device)/255)
-        
-        frame_out1, frame_out2 = frame_out1.squeeze(0).permute(1, 2, 0).cpu().numpy(), frame_out2.squeeze(0).permute(1, 2, 0).cpu().numpy()
+
+        frame_out1, frame_out2 = frame_out1.squeeze(0).permute(
+            1, 2, 0).cpu().numpy(), frame_out2.squeeze(0).permute(1, 2, 0).cpu().numpy()
         frame_ada_res = ada_res.squeeze(0).permute(1, 2, 0).cpu().numpy()
 
         frame_out1_pad = pad_img(frame_out1)
         frame_out2_pad = pad_img(frame_out2)
         frame_ada_res_pad = pad_img(frame_ada_res)
-    
+
     # Normalize and pad images
     img_1_pad = pad_img(img_1/255)
     img_2_pad = pad_img(img_2/255)
 
     # To tensors
-    img_1 = rgb2lab_single(torch.as_tensor(img_1_pad).permute(2, 0, 1).float()).to(device)
-    img_2 = rgb2lab_single(torch.as_tensor(img_2_pad).permute(2, 0, 1).float()).to(device)
-    frame_1 = rgb2lab_single(torch.as_tensor(frame_out1_pad).permute(2, 0, 1).float()).to(device)
-    frame_2 = rgb2lab_single(torch.as_tensor(frame_out2_pad).permute(2, 0, 1).float()).to(device)
-    frame_res = rgb2lab_single(torch.as_tensor(frame_ada_res_pad).permute(2, 0, 1).float()).to(device)    
+    img_1 = rgb2lab_single(torch.as_tensor(
+        img_1_pad).permute(2, 0, 1).float()).to(device)
+    img_2 = rgb2lab_single(torch.as_tensor(
+        img_2_pad).permute(2, 0, 1).float()).to(device)
+    frame_1 = rgb2lab_single(torch.as_tensor(
+        frame_out1_pad).permute(2, 0, 1).float()).to(device)
+    frame_2 = rgb2lab_single(torch.as_tensor(
+        frame_out2_pad).permute(2, 0, 1).float()).to(device)
+    frame_res = rgb2lab_single(torch.as_tensor(
+        frame_ada_res_pad).permute(2, 0, 1).float()).to(device)
 
     # Build pyramid
     pyr = Pyramid(
@@ -107,7 +124,7 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
         device=device,
     )
 
-    # High level 
+    # High level
     if args.high_level:
         ada_pyr = pyr.filter(frame_res)
         ada_hl = ada_pyr.high_level.clone().detach()
@@ -124,7 +141,7 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
     if args.model == 3:
         num_img = 2
         load_path = './src/phase_net/phase_net.pt'
-    
+
     if loaded_fusion_net:
         fusion_net = loaded_fusion_net
         fusion_net.pyr = pyr
@@ -162,7 +179,6 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
         with torch.no_grad():
             vals_r = fusion_net(inp)
 
-    
         if high_level:
             vals_r.high_level[:] = ada_hl[c]
 
@@ -172,23 +188,26 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
     # Put picture together
     result = torch.cat(result, 0)
     img_p = lab2rgb_single(result)
-    
+
     img_p = img_p[:, :shape_r[0], :shape_r[1]]
-    
+
     # Fusion Net prediction
     if args.model == 3:
         # Fusion Net prediction
         fusion_net3 = FusionNet().to(device)
-        fusion_net3.load_state_dict(torch.load('./src/fusion_net/fusion_net3.pt'))
-        
-        phase_pred = result[:, :shape_r[0], :shape_r[1]].to(device).unsqueeze(0).float()
-        ada_pred = rgb2lab(ada_res).to(device).float()
-        other = torch.cat([img_1[:, :shape_r[0], :shape_r[1]].reshape(-1, 3, shape_r[0], shape_r[1]), img_2[:, :shape_r[0], :shape_r[1]].reshape(-1, 3, shape_r[0], shape_r[1])], 1).float()
-        
-        final_pred = fusion_net3(ada_pred, phase_pred, other, uncertainty_mask)
-        img_p = final_pred.reshape(-1, final_pred.shape[2], final_pred.shape[3])
-        img_p = lab2rgb_single(img_p)
+        fusion_net3.load_state_dict(torch.load(
+            './src/fusion_net/fusion_net3.pt'))
 
+        phase_pred = result[:, :shape_r[0], :shape_r[1]].to(
+            device).unsqueeze(0).float()
+        ada_pred = rgb2lab(ada_res).to(device).float()
+        other = torch.cat([img_1[:, :shape_r[0], :shape_r[1]].reshape(-1, 3, shape_r[0], shape_r[1]),
+                           img_2[:, :shape_r[0], :shape_r[1]].reshape(-1, 3, shape_r[0], shape_r[1])], 1).float()
+
+        final_pred = fusion_net3(ada_pred, phase_pred, other, uncertainty_mask)
+        img_p = final_pred.reshape(-1,
+                                   final_pred.shape[2], final_pred.shape[3])
+        img_p = lab2rgb_single(img_p)
 
     imwrite(img_p.clone(), args.output_frame, range=(0, 1))
 
