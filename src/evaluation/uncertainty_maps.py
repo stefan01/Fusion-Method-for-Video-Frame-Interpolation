@@ -228,16 +228,12 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
     
     # Since it's not easily possible to predict high level residuals we extract the highest frequencies we can extract
     vals_high = get_last_value_levels(vals_ada, use_levels=1)
-    vals_high_ph = get_last_value_levels(vals_r, use_levels=1)
+    vals_high_ph = get_last_value_levels(vals_ph, use_levels=1)
     h_freq = pyr.inv_filter(vals_high).detach().cpu()[:, :shape_r[0], :shape_r[1]].mean(0)
     h_freq_ph = pyr.inv_filter(vals_high_ph).detach().cpu()[:, :shape_r[0], :shape_r[1]].mean(0)
     h_freq_diff = torch.abs(h_freq - h_freq_ph)
     h_freq_diff = (h_freq_diff*100).clamp(min=0, max=1.0)
-    #k = np.ones((8, 8))/64
-    #h_freq_diff = convolve(h_freq_diff, k, mode='constant', cval=0.0)
-    #h_freq_diff = maximum_filter(h_freq_diff.numpy(), size=10)
     h_freq_diff = gaussian_filter(h_freq_diff, 5)
-    ##h_freq_diff = median_filter(h_freq_diff, size=5)
 
     u_phase = torch.as_tensor(h_freq_diff)
     u_phase = u_phase.detach().cpu()
@@ -258,7 +254,7 @@ def interp(args, loaded_adacof_model=None, loaded_fusion_net=None, high_level=Fa
     
     # Second adacof uncertainty map for finding artifacts
     vals_diff = subtract_values(vals_ph, vals_ada)
-    vals_diff = get_first_value_levels(vals_diff, use_levels=10)
+    vals_diff = get_first_value_levels(vals_diff, use_levels=6)
     freq_diff = pyr.inv_filter(vals_diff).detach().cpu()[:, :shape_r[0], :shape_r[1]].mean(0)*30
     
     u_ada = torch.as_tensor(freq_diff)
