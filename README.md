@@ -14,6 +14,8 @@
 
 <p align="center">
   <img src="docs/demo.webp" alt="A shark swimming past, once at 5 frames per second and once interpolated to 20" width="966">
+  <br>
+  <sub>Left: every sixth frame of a 30 fps clip. Right: the same frames with three generated ones between each pair.</sub>
 </p>
 
 - **Ready to use:** trained weights are included, one command converts a video.
@@ -75,7 +77,7 @@ flowchart LR
     N --> O([Frame in between])
 ```
 
-![Results of all methods for the same frame](docs/comparison.jpg)
+![Results of all methods for the same frame](docs/comparison.webp)
 
 The uncertainty maps show likely AdaCoF artifacts in red, PhaseNet blur in green and uncertain flow in blue.
 
