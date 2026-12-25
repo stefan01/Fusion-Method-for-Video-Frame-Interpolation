@@ -129,7 +129,8 @@ class SteerablePyramid:
             bands = _ifft(current.unsqueeze(1) * level.analysis)
             phase.append(bands.angle())
             amplitude.append(bands.abs())
-            current = current[(..., *level.crop)] * level.lowpass
+            rows, cols = level.crop
+            current = current[..., rows, cols] * level.lowpass
         low = _ifft(current).real
         return PyramidValues(high.unsqueeze(1), low.unsqueeze(1), phase, amplitude)
 
@@ -142,7 +143,8 @@ class SteerablePyramid:
             bands = torch.complex(phase.cos() * amplitude, phase.sin() * amplitude)
             spectrum = (_fft(bands) * level.synthesis).sum(1)
             upsampled = torch.zeros_like(spectrum)
-            upsampled[(..., *level.crop)] = current * level.lowpass
+            rows, cols = level.crop
+            upsampled[..., rows, cols] = current * level.lowpass
             current = spectrum + upsampled
         spectrum = current * filters.low + _fft(values.high.squeeze(1)) * filters.high
         return _ifft(spectrum).real
