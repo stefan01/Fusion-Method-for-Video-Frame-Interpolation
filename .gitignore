@@ -1,14 +1,15 @@
-.vscode/
 __pycache__/
-Trainset/
-vimeo.zip
-davis.zip
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.vscode/
+dist/
+
+# Datasets and results
 Trainset/
 Testset/*
 !Testset/*.mp4
-output_*/
-do_not_commit.py
 Evaluation/
-src/**/*.png
-src/**/*.PNG
-src/**/*.jpg
+output*/
+/output*.png
