@@ -88,7 +88,31 @@ FusionNet comes in three versions, selected with `--variant`:
 
 ## Results
 
-Measure all methods on the example clips with `uv run fusion-vfi evaluate examples/*.mp4`.
+Average PSNR (dB) / SSIM, higher is better:
+
+| Method | Fire, water, fast animation<br>(5 clips) | Calmer scenes<br>(6 clips) | All 11 clips |
+|---|:---:|:---:|:---:|
+| AdaCoF | 21.93 / 0.735 | **37.77** / **0.976** | **30.57** / 0.866 |
+| PhaseNet | 21.72 / 0.711 | 34.11 / 0.961 | 28.48 / 0.847 |
+| Pyramid mix | 21.88 / 0.713 | 35.14 / 0.963 | 29.11 / 0.850 |
+| **Fusion** | **22.15** / **0.742** | 36.45 / 0.972 | 29.95 / **0.868** |
+
+Fusion helps on hard material: by a small margin, it has the best PSNR on each of the five clips with fire, water or fast animation. In calmer scenes, AdaCoF alone is sharper and scores higher.
+
+*Pyramid mix* combines both methods without learning, taking fine details from PhaseNet and coarse structures from AdaCoF.
+
+<details>
+<summary>How this was measured</summary>
+
+Five consecutive frames from the middle of each example clip were each recomputed from their two neighbors and compared on the central 512×512 pixels. This is a small sample, not a benchmark. Reproduce it with:
+
+```bash
+uv run fusion-vfi evaluate examples/*.mp4 --max-num 5
+```
+
+The first group contains `water`, `beach-fire`, `campfire`, `bunny` and `squirrel`.
+
+</details>
 
 ## Training
 
