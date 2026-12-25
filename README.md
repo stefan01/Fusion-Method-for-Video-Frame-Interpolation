@@ -62,13 +62,14 @@ The two networks fail in different ways, so FusionNet gets both results and esti
 
 - **[AdaCoF](https://arxiv.org/abs/1907.10244)** moves pixels along a learned flow. Its frames are sharp, but show artifacts where the flow is wrong.
 - **[PhaseNet](https://arxiv.org/abs/1804.00884)** predicts phase and amplitude in a steerable pyramid. It copes with changing light, but blurs fast motion.
+- **AdaCoF cascade** runs AdaCoF again, with PhaseNet's frame as an extra step between the two inputs. FusionNet uses this as its starting point.
 
 ```mermaid
 flowchart LR
     F([Two frames]) --> A[AdaCoF] & P[PhaseNet]
     A --> U[Uncertainty maps]
     P --> U
-    P --> C[AdaCoF cascade<br>frame 1 → PhaseNet → frame 2]
+    P --> C[AdaCoF cascade]
     F --> C
     A & P & U & C --> N[FusionNet]
     N --> O([Frame in between])
