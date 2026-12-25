@@ -1,6 +1,6 @@
 """Download the public datasets used for training and evaluation.
 
-    python scripts/download_data.py vimeo nfs
+    uv run scripts/download_data.py vimeo nfs
 
 Vimeo90k alone is more than 30 GB. Existing downloads are kept.
 """
@@ -48,7 +48,9 @@ def download_and_unzip(url: str, target: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("datasets", nargs="+", choices=("vimeo", "davis", "nfs"))
     datasets = parser.parse_args().datasets
     if "vimeo" in datasets:
