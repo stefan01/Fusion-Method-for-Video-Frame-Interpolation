@@ -1,92 +1,137 @@
-# Fusion Method for Video Frame Interpolation
+<h1 align="center">Fusion Method for Video Frame Interpolation</h1>
 
-Computes the frame between two video frames by combining two methods:
+<p align="center">
+  Turns low frame rates into smooth video by fusing a <b>flow-based</b> and a <b>phase-based</b> neural network.
+</p>
 
-- **[AdaCoF](https://arxiv.org/abs/1907.10244)** moves pixels along a learned flow. Sharp, but with artifacts where the flow is wrong.
-- **[PhaseNet](https://arxiv.org/abs/1804.00884)** predicts phase and amplitude in a steerable pyramid. Handles changes in brightness and motion blur well, but blurs fast motion.
+<p align="center">
+  <a href="https://github.com/stefan01/Fusion-Method-for-Video-Frame-Interpolation/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/stefan01/Fusion-Method-for-Video-Frame-Interpolation/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10+-3776ab?logo=python&logoColor=white">
+  <img alt="PyTorch 2.6+" src="https://img.shields.io/badge/pytorch-2.6+-ee4c2c?logo=pytorch&logoColor=white">
+  <a href="https://github.com/astral-sh/uv"><img alt="uv" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json"></a>
+  <a href="https://github.com/astral-sh/ruff"><img alt="Ruff" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json"></a>
+</p>
 
-**FusionNet** gets both predictions, AdaCoF's second pass over PhaseNet's frame and three maps of where the methods are uncertain, and produces the final image.
+<p align="center">
+  <img src="docs/demo.webp" alt="A shark swimming past, once at 5 frames per second and once interpolated to 20" width="966">
+</p>
 
-## Installation
+- **Ready to use:** trained weights are included, one command converts a video.
+- **Runs anywhere:** plain PyTorch without custom CUDA kernels, on an NVIDIA GPU or the CPU.
+- **Reproducible:** tests compare every result with the original implementation.
 
-Needs Python 3.10 or newer. Runs on an NVIDIA GPU if there is one, otherwise on the CPU.
+## Quick start
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-pip install -e .
+git clone https://github.com/stefan01/Fusion-Method-for-Video-Frame-Interpolation.git
+cd Fusion-Method-for-Video-Frame-Interpolation
+uv sync
+uv run fusion-vfi video examples/shark.mp4 smooth.mp4 --max-frames 5
 ```
 
-The trained weights are part of the repository.
+Without uv, `pip install -e .` in a virtual environment works too. Leave out the `uv run` then.
+
+> [!TIP]
+> Use a GPU for whole videos. On a 4-core CPU, a single 1280×720 frame takes about half a minute.
 
 ## Usage
 
-Interpolate between two images. `--all` also saves the AdaCoF, PhaseNet and baseline results and the uncertainty maps:
-
-```bash
-fusion-vfi image first.png second.png -o middle.png --all
-```
-
-Double the frame rate of a video, or use `--slow-motion` to stretch it instead:
-
-```bash
-fusion-vfi video Testset/Clip9.mp4 doubled.mp4
-```
-
-Compare with real frames. Takes videos or folders of images and writes `metrics.csv`, a chart and comparison images:
-
-```bash
-fusion-vfi evaluate Testset/Clip1.mp4 Testset/Clip2.mp4 --max-num 10
-```
-
-`fusion-vfi <command> --help` lists all options, such as `--device cuda:1` or `--variant`:
-
-| `--variant` | FusionNet |
+| Command | What it does |
 |---|---|
-| `default` | corrects AdaCoF's second pass, uses the uncertainty maps |
-| `no-uncertainty` | the same without uncertainty maps |
-| `phase` | corrects PhaseNet's prediction |
+| `fusion-vfi video in.mp4 out.mp4` | Doubles the frame rate. `--factor 4` quadruples it, `--slow-motion` stretches the video instead. |
+| `fusion-vfi image a.png b.png -o middle.png` | Computes the frame between two images. `--all` also saves the intermediate results. |
+| `fusion-vfi evaluate examples/*.mp4` | Compares with real frames. Writes metrics, a chart and comparison images. |
+| `fusion-vfi train phase` | Trains PhaseNet, or FusionNet with `train fusion`. |
+
+Every command explains its options with `--help`. Videos can also be folders of images.
 
 From Python:
 
 ```python
 from fusion_vfi import FusionInterpolator
 
-model = FusionInterpolator()
+model = FusionInterpolator()  # uses the GPU if there is one
 middle = model.interpolate(first, second).fusion  # (N, 3, H, W) RGB tensors in [0, 1]
 ```
 
+## How it works
+
+The two networks fail in different ways, so FusionNet gets both results and estimates of where each one is unreliable.
+
+- **[AdaCoF](https://arxiv.org/abs/1907.10244)** moves pixels along a learned flow. Its frames are sharp, but show artifacts where the flow is wrong.
+- **[PhaseNet](https://arxiv.org/abs/1804.00884)** predicts phase and amplitude in a steerable pyramid. It copes with changing light, but blurs fast motion.
+
+```mermaid
+flowchart LR
+    F([Two frames]) --> A[AdaCoF] & P[PhaseNet]
+    A --> U[Uncertainty maps]
+    P --> U
+    P --> C[AdaCoF cascade<br>frame 1 → PhaseNet → frame 2]
+    F --> C
+    A & P & U & C --> N[FusionNet]
+    N --> O([Frame in between])
+```
+
+![Results of all methods for the same frame](docs/comparison.jpg)
+
+The uncertainty maps show likely AdaCoF artifacts in red, PhaseNet blur in green and uncertain flow in blue.
+
+FusionNet comes in three versions, selected with `--variant`:
+
+| Variant | Corrects | Uncertainty maps |
+|---|---|:---:|
+| `default` | the AdaCoF cascade | ✓ |
+| `no-uncertainty` | the AdaCoF cascade | – |
+| `phase` | PhaseNet's frame | ✓ |
+
+## Results
+
+Measure all methods on the example clips with `uv run fusion-vfi evaluate examples/*.mp4`.
+
 ## Training
 
-Training uses the [Vimeo90k](http://toflow.csail.mit.edu/) triplets:
+Training uses the triplets of [Vimeo90k](http://toflow.csail.mit.edu/) (more than 30 GB):
 
 ```bash
-python scripts/download_data.py vimeo
+uv run scripts/download_data.py vimeo
+uv run fusion-vfi train phase
+uv run fusion-vfi train fusion
 ```
 
-```bash
-fusion-vfi train phase
-```
-
-```bash
-fusion-vfi train fusion
-```
-
-`train fusion` builds on the PhaseNet and AdaCoF weights in `src/fusion_vfi/weights`.
+`train fusion` builds on the AdaCoF and PhaseNet weights in `src/fusion_vfi/weights`. Checkpoints, previews and the loss curve are written to `output_phase` and `output_fusion`.
 
 ## Development
 
 ```bash
-pip install -e . pytest ruff
+uv run pre-commit install  # formats, lints and type-checks every commit
+uv run pytest
 ```
 
-```bash
-pytest
+<details>
+<summary>Project structure</summary>
+
+```text
+src/fusion_vfi/
+├── pipeline.py    the whole method, from two frames to the result
+├── models/        AdaCoF, PhaseNet and FusionNet
+├── pyramid.py     complex steerable pyramid
+├── video.py       frame rate conversion
+├── evaluate.py    metrics and charts
+├── training.py    training of PhaseNet and FusionNet
+├── cli.py         command line interface
+└── weights/       trained networks
 ```
 
-The tests compare the results with images made by the original 2021 code (PyTorch 1.7).
+</details>
 
 ## Credits
 
-- AdaCoF network and weights: [HyeongminLEE/AdaCoF-pytorch](https://github.com/HyeongminLEE/AdaCoF-pytorch) (MIT)
-- Steerable pyramid: based on [tomrunia/PyTorchSteerablePyramid](https://github.com/tomrunia/PyTorchSteerablePyramid) (MIT)
+This started as a student project in 2020, see the [contributors](https://github.com/stefan01/Fusion-Method-for-Video-Frame-Interpolation/graphs/contributors). It builds on:
 
-The licenses are in `third_party/`.
+- [AdaCoF-pytorch](https://github.com/HyeongminLEE/AdaCoF-pytorch) by Hyeongmin Lee: network and weights (MIT)
+- [PyTorchSteerablePyramid](https://github.com/tomrunia/PyTorchSteerablePyramid) by Tom Runia: basis of the pyramid (MIT)
+- [Big Buck Bunny](https://peach.blender.org/): `examples/bunny.mp4` and `examples/squirrel.mp4`, © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+
+The license texts of the code are in [`third_party`](third_party).
