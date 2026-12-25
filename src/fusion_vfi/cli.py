@@ -1,6 +1,7 @@
 """Command line interface, installed as ``fusion-vfi``."""
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 
 from fusion_vfi import frames
@@ -16,7 +17,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"error: {error}") from error
 
 
-def _image(args) -> None:
+def _image(args: argparse.Namespace) -> None:
     first, second = frames.read_image(args.first), frames.read_image(args.second)
     if first.shape != second.shape:
         raise ValueError("Both frames need to have the same size.")
@@ -25,7 +26,7 @@ def _image(args) -> None:
     result = _model(args).interpolate(first, second, with_baseline=args.all)
     output = Path(args.output)
     frames.write_image(output, result.fusion)
-    if args.all:
+    if result.baseline is not None:
         images = {"adacof": result.adacof, "phase": result.phase, "baseline": result.baseline}
         maps = ("artifacts", "blur", "flow")
         images |= {f"uncertainty_{n}": result.uncertainty[:, i, None] for i, n in enumerate(maps)}
@@ -34,7 +35,7 @@ def _image(args) -> None:
     print(f"Wrote {output}")
 
 
-def _video(args) -> None:
+def _video(args: argparse.Namespace) -> None:
     from fusion_vfi.video import interpolate_video
 
     count = interpolate_video(
@@ -43,7 +44,7 @@ def _video(args) -> None:
     print(f"Wrote {count} frames to {args.output}")
 
 
-def _evaluate(args) -> None:
+def _evaluate(args: argparse.Namespace) -> None:
     from fusion_vfi.evaluate import evaluate, sequence_triplets, summarize, vimeo_triplets
 
     datasets = {Path(s).stem: sequence_triplets(s, args.max_num) for s in args.sources}
@@ -60,24 +61,36 @@ def _evaluate(args) -> None:
     print(f"Wrote results to {args.output}")
 
 
-def _train(args) -> None:
-    from fusion_vfi.training import FusionNetTask, PhaseNetTask, seed_everything, train
+def _train(args: argparse.Namespace) -> None:
+    from fusion_vfi.training import (
+        FusionNetTask,
+        PhaseNetTask,
+        TrainingOptions,
+        seed_everything,
+        train,
+    )
 
     seed_everything(args.seed)
     device = resolve_device(args.device)
+    task: PhaseNetTask | FusionNetTask
     if args.network == "phase":
         task = PhaseNetTask(device, args.load, args.levels, args.levels_every)
     else:
         task = FusionNetTask(device, args.load, args.variant)
-    lr = args.lr or {"phase": 1e-3, "fusion": 1e-4}[args.network]
-    train(
-        task, args.data, args.output or f"output_{args.network}", device,
-        epochs=args.epochs, batch_size=args.batch_size, lr=lr, weight_decay=args.weight_decay,
-        crop=args.crop, workers=args.workers, log_every=args.log_every, max_steps=args.max_steps,
-    )  # fmt: skip
+    options = TrainingOptions(
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        lr=args.lr or {"phase": 1e-3, "fusion": 1e-4}[args.network],
+        weight_decay=args.weight_decay,
+        crop=args.crop,
+        workers=args.workers,
+        log_every=args.log_every,
+        max_steps=args.max_steps,
+    )
+    train(task, args.data, args.output or f"output_{args.network}", device, options)
 
 
-def _model(args) -> FusionInterpolator:
+def _model(args: argparse.Namespace) -> FusionInterpolator:
     return FusionInterpolator(args.device, args.variant, args.weights)
 
 
@@ -95,7 +108,12 @@ def _parser() -> argparse.ArgumentParser:
     model = argparse.ArgumentParser(add_help=False, parents=[device])
     model.add_argument("--weights", help="own FusionNet weights, matching --variant")
 
-    def command(name, run, parent, text):
+    def command(
+        name: str,
+        run: Callable[[argparse.Namespace], None],
+        parent: argparse.ArgumentParser,
+        text: str,
+    ) -> argparse.ArgumentParser:
         sub = commands.add_parser(
             name, parents=[parent], help=text, description=text,
             formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -120,7 +138,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = command("evaluate", _evaluate, model, "measure quality against real frames")
     sub.add_argument("sources", nargs="*", help="video files or folders of images")
     sub.add_argument("--vimeo", help="folder of the Vimeo90k test set (vimeo_interp_test)")
-    sub.add_argument("-o", "--output", default="Evaluation")
+    sub.add_argument("-o", "--output", default="output_evaluation")
     sub.add_argument("--max-num", type=int, default=10, help="triplets per source, 0 for all")
     sub.add_argument("--crop", type=int, default=512, help="center crop, 0 for full frames")
     sub.add_argument("--lpips", action="store_true", help="add LPIPS, downloads VGG weights")
@@ -128,7 +146,7 @@ def _parser() -> argparse.ArgumentParser:
 
     sub = command("train", _train, device, "train PhaseNet or FusionNet")
     sub.add_argument("network", choices=("phase", "fusion"))
-    sub.add_argument("--data", default="Trainset/vimeo/vimeo_triplet")
+    sub.add_argument("--data", default="datasets/vimeo/vimeo_triplet")
     sub.add_argument("-o", "--output", help="default: output_<network>")
     sub.add_argument("--load", help="continue from these weights")
     sub.add_argument("--epochs", type=int, default=1)

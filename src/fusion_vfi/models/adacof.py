@@ -15,6 +15,9 @@ from torch import nn
 RGB_MEAN = (0.4631, 0.4352, 0.3990)
 MAX_FLOW_VARIANCE = 20
 
+# Weights, vertical and horizontal offsets of the sampled positions, each (N, K*K, H, W).
+Flow = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+
 
 def adaptive_warp(
     image: torch.Tensor,
@@ -39,7 +42,7 @@ def adaptive_warp(
     rows = torch.arange(out_h, device=image.device).view(-1, 1)
     cols = torch.arange(out_w, device=image.device)
 
-    def sample(i, j):
+    def sample(i: torch.Tensor, j: torch.Tensor) -> torch.Tensor:
         index = i.clamp(0, in_h - 1) * in_w + j.clamp(0, in_w - 1)
         index = index.view(n, 1, -1).expand(-1, channels, -1)
         return flat.gather(2, index).view(n, channels, out_h, out_w)
@@ -67,22 +70,22 @@ class KernelEstimation(nn.Module):
         super().__init__()
         taps = kernel_size**2
 
-        def conv(c_in, c_out):
+        def conv(c_in: int, c_out: int) -> nn.Conv2d:
             return nn.Conv2d(c_in, c_out, kernel_size=3, padding=1)
 
-        def up():
+        def up() -> nn.Upsample:
             return nn.Upsample(scale_factor=2, mode="bilinear", align_corners=True)
 
-        def basic(c_in, c_out):
+        def basic(c_in: int, c_out: int) -> nn.Sequential:
             return nn.Sequential(
                 conv(c_in, c_out), nn.ReLU(), conv(c_out, c_out), nn.ReLU(),
                 conv(c_out, c_out), nn.ReLU(),
             )  # fmt: skip
 
-        def upsample(c):
+        def upsample(c: int) -> nn.Sequential:
             return nn.Sequential(up(), conv(c, c), nn.ReLU())
 
-        def head(c_mid, c_out, *activation):
+        def head(c_mid: int, c_out: int, *activation: nn.Module) -> nn.Sequential:
             return nn.Sequential(
                 conv(64, 64), nn.ReLU(), conv(64, 64), nn.ReLU(), conv(64, c_mid), nn.ReLU(),
                 up(), conv(c_mid, c_out), *activation,
@@ -107,7 +110,9 @@ class KernelEstimation(nn.Module):
         self.moduleBeta2 = head(taps, taps)
         self.moduleOcclusion = head(64, 1, nn.Sigmoid())
 
-    def forward(self, frame1: torch.Tensor, frame2: torch.Tensor):
+    def forward(
+        self, frame1: torch.Tensor, frame2: torch.Tensor
+    ) -> tuple[Flow, Flow, torch.Tensor]:
         conv1 = self.moduleConv1(torch.cat([frame1, frame2], 1))
         conv2 = self.moduleConv2(F.avg_pool2d(conv1, 2))
         conv3 = self.moduleConv3(F.avg_pool2d(conv2, 2))
@@ -130,6 +135,8 @@ class AdaCoFOutput(NamedTuple):
 
 
 class AdaCoFNet(nn.Module):
+    mean: torch.Tensor
+
     def __init__(self, kernel_size: int = 5, dilation: int = 1):
         super().__init__()
         self.dilation = dilation
@@ -154,13 +161,13 @@ class AdaCoFNet(nn.Module):
         uncertainty = variance.clamp(0, MAX_FLOW_VARIANCE) / MAX_FLOW_VARIANCE
         return AdaCoFOutput(frame[..., :height, :width], uncertainty[..., :height, :width])
 
-    def _warp(self, frame, flow):
+    def _warp(self, frame: torch.Tensor, flow: Flow) -> torch.Tensor:
         padded = F.pad(frame, [self.padding] * 4, mode="replicate")
         return adaptive_warp(padded, *flow, dilation=self.dilation)
 
 
-def _flow_variance(weight, alpha, beta):
-    def variance(offset):
+def _flow_variance(weight: torch.Tensor, alpha: torch.Tensor, beta: torch.Tensor) -> torch.Tensor:
+    def variance(offset: torch.Tensor) -> torch.Tensor:
         mean = (weight * offset).sum(1, keepdim=True)
         return (weight * (mean - offset) ** 2).sum(1, keepdim=True)
 

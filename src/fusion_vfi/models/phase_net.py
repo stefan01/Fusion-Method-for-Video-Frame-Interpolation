@@ -15,7 +15,7 @@ class PhaseNetBlock(nn.Module):
     def __init__(self, c_in: int, c_out: int, c_pred: int, kernel_size: int):
         super().__init__()
 
-        def conv(channels):
+        def conv(channels: int) -> nn.Conv2d:
             padding = kernel_size // 2
             return nn.Conv2d(channels, c_out, kernel_size, padding=padding, padding_mode="reflect")
 
@@ -24,7 +24,7 @@ class PhaseNetBlock(nn.Module):
         )
         self.prediction_map = nn.Sequential(nn.Conv2d(c_out, c_pred, 1), nn.Tanh())
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         features = self.feature_map(x)
         return features, self.prediction_map(features)
 

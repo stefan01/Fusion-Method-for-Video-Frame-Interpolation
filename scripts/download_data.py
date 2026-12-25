@@ -33,7 +33,7 @@ def download_and_unzip(url: str, target: Path) -> None:
     archive = target.with_suffix(".zip")
     if not archive.exists():
         partial = archive.with_suffix(".part")
-        with urllib.request.urlopen(url) as response, open(partial, "wb") as file:
+        with urllib.request.urlopen(url) as response, partial.open("wb") as file:
             size = int(response.headers.get("content-length") or 0) or None
             with tqdm.wrapattr(response, "read", total=size, desc=target.name) as source:
                 shutil.copyfileobj(source, file)
@@ -52,12 +52,12 @@ def main() -> None:
     parser.add_argument("datasets", nargs="+", choices=("vimeo", "davis", "nfs"))
     datasets = parser.parse_args().datasets
     if "vimeo" in datasets:
-        download_and_unzip(VIMEO, Path("Trainset/vimeo"))
+        download_and_unzip(VIMEO, Path("datasets/vimeo"))
     if "davis" in datasets:
-        download_and_unzip(DAVIS, Path("Trainset/davis"))
+        download_and_unzip(DAVIS, Path("datasets/davis"))
     if "nfs" in datasets:
         for name, url in NFS.items():
-            download_and_unzip(url, Path("Testset/nfs") / name)
+            download_and_unzip(url, Path("datasets/nfs") / name)
 
 
 if __name__ == "__main__":

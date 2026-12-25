@@ -40,7 +40,9 @@ def interpolate_video(
         return writer.count
 
 
-def _frames_between(model, first, second, factor) -> list[torch.Tensor]:
+def _frames_between(
+    model: FusionInterpolator, first: torch.Tensor, second: torch.Tensor, factor: int
+) -> list[torch.Tensor]:
     if factor == 1:
         return []
     middle = model.interpolate(first, second).fusion.cpu()

@@ -3,6 +3,8 @@
 import csv
 import json
 import random
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +25,21 @@ from fusion_vfi.pyramid import SteerablePyramid
 
 PHASE_LOSS_WEIGHT = 0.005
 
+# The loss, and a function that returns an example output as an RGB image.
+Step = tuple[torch.Tensor, Callable[[], torch.Tensor]]
+
+
+@dataclass(frozen=True)
+class TrainingOptions:
+    epochs: int = 1
+    batch_size: int = 8
+    lr: float = 1e-3
+    weight_decay: float = 0.0
+    crop: int = 256
+    workers: int = 4
+    log_every: int = 100
+    max_steps: int | None = None
+
 
 class PhaseNetTask:
     """Trains PhaseNet from coarse to fine, starting with ``levels`` pyramid levels.
@@ -31,7 +48,13 @@ class PhaseNetTask:
     are taken from the real frame.
     """
 
-    def __init__(self, device, load=None, levels: int = 10, levels_every: int = 500):
+    def __init__(
+        self,
+        device: torch.device,
+        load: str | Path | None = None,
+        levels: int = 10,
+        levels_every: int = 500,
+    ):
         self.model = PhaseNet().to(device)
         if load:
             self.model.load_state_dict(weights.load_state_dict(load))
@@ -39,7 +62,9 @@ class PhaseNetTask:
         self.levels = levels
         self.levels_every = levels_every
 
-    def step(self, first, target, last, index: int):
+    def step(
+        self, first: torch.Tensor, target: torch.Tensor, last: torch.Tensor, index: int
+    ) -> Step:
         lab = rgb_to_lab(torch.cat([first, last, target]))
         values1, values2, truth = self.pyramid.decompose(lab.flatten(0, 1)).split(3)
         levels = min(self.levels + index // self.levels_every, len(truth.phase))
@@ -57,20 +82,24 @@ class PhaseNetTask:
 class FusionNetTask:
     """Trains FusionNet on top of the frozen AdaCoF and PhaseNet."""
 
-    def __init__(self, device, load=None, variant: str = "default"):
+    def __init__(
+        self, device: torch.device, load: str | Path | None = None, variant: str = "default"
+    ):
         self.pipeline = FusionInterpolator(
             device, variant, fusion_weights=load, pretrained_fusion=False
         )
         self.model = self.pipeline.fusion_net
 
-    def step(self, first, target, last, index: int):
+    def step(
+        self, first: torch.Tensor, target: torch.Tensor, last: torch.Tensor, index: int
+    ) -> Step:
         output = self.pipeline.fuse(self.pipeline.predict_parts(first, last))
         return F.l1_loss(output, target), lambda: output[:1]
 
 
 def phase_loss(predicted: list[torch.Tensor], truth: list[torch.Tensor]) -> torch.Tensor:
     """Mean absolute angle between phases, summed over all levels and orientations."""
-    loss = 0
+    loss = torch.zeros((), device=truth[0].device)
     for a, b in zip(predicted, truth, strict=True):
         difference = torch.atan2(torch.sin(b - a), torch.cos(b - a))
         loss = loss + difference.abs().mean(dim=(0, 2, 3)).sum()
@@ -88,36 +117,31 @@ def train(
     data: str | Path,
     output: str | Path,
     device: str | torch.device = "auto",
-    epochs: int = 1,
-    batch_size: int = 8,
-    lr: float = 1e-3,
-    weight_decay: float = 0.0,
-    crop: int = 256,
-    workers: int = 4,
-    log_every: int = 100,
-    max_steps: int | None = None,
+    options: TrainingOptions = TrainingOptions(),
 ) -> nn.Module:
     """Write ``loss.csv``, ``config.json``, preview images and checkpoints to ``output``."""
     device = resolve_device(device)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    config = dict(
-        task=type(task).__name__, data=str(data), epochs=epochs, batch_size=batch_size, lr=lr,
-        weight_decay=weight_decay, crop=crop, seed=torch.initial_seed(),
-    )  # fmt: skip
-    (output / "config.json").write_text(json.dumps(config, indent=2))
+    config = {"task": type(task).__name__, "data": str(data), "seed": torch.initial_seed()}
+    (output / "config.json").write_text(json.dumps(config | asdict(options), indent=2))
 
     loader = DataLoader(
-        VimeoTriplets(data, crop=crop), batch_size=batch_size, shuffle=True, num_workers=workers
+        VimeoTriplets(data, crop=options.crop),
+        batch_size=options.batch_size,
+        shuffle=True,
+        num_workers=options.workers,
     )
-    optimizer = torch.optim.Adam(task.model.parameters(), lr=lr, weight_decay=weight_decay)
+    optimizer = torch.optim.Adam(
+        task.model.parameters(), lr=options.lr, weight_decay=options.weight_decay
+    )
     task.model.train()
     step = 0
-    with open(output / "loss.csv", "w", newline="") as file:
+    with (output / "loss.csv").open("w", newline="") as file:
         log = csv.writer(file)
         log.writerow(["epoch", "step", "loss"])
-        for epoch in range(epochs):
-            progress = tqdm(loader, desc=f"epoch {epoch + 1}/{epochs}", unit="batch")
+        for epoch in range(options.epochs):
+            progress = tqdm(loader, desc=f"epoch {epoch + 1}/{options.epochs}", unit="batch")
             for batch in progress:
                 first, target, last = (frame.to(device) for frame in batch)
                 loss, preview = task.step(first, target, last, step)
@@ -127,15 +151,15 @@ def train(
 
                 log.writerow([epoch, step, loss.item()])
                 progress.set_postfix(loss=f"{loss.item():.4f}")
-                if step % log_every == 0:
+                if step % options.log_every == 0:
                     file.flush()
                     write_image(output / "previews" / f"{step:07d}.png", preview())
                     _save(task.model, output / "latest.pt")
                 step += 1
-                if step == max_steps:
+                if step == options.max_steps:
                     break
             _save(task.model, output / f"epoch_{epoch + 1}.pt")
-            if step == max_steps:
+            if step == options.max_steps:
                 break
     return task.model
 

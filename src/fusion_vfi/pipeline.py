@@ -1,9 +1,11 @@
 """The fusion method: AdaCoF and PhaseNet predictions combined by FusionNet."""
 
 import os
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -19,11 +21,20 @@ from fusion_vfi.models.fusion_net import FusionNet
 from fusion_vfi.models.phase_net import PhaseNet
 from fusion_vfi.pyramid import PyramidValues, SteerablePyramid
 
-# name: (weights, FusionNet arguments)
+
+@dataclass(frozen=True)
+class Variant:
+    """A trained version of FusionNet."""
+
+    weights: Path
+    use_uncertainty: bool = True
+    base: str = "cascade"
+
+
 FUSION_VARIANTS = {
-    "default": (weights.FUSION_NET, {}),
-    "no-uncertainty": (weights.FUSION_NET_NO_UNCERTAINTY, {"use_uncertainty": False}),
-    "phase": (weights.FUSION_NET_PHASE, {"base": "phase"}),
+    "default": Variant(weights.FUSION_NET),
+    "no-uncertainty": Variant(weights.FUSION_NET_NO_UNCERTAINTY, use_uncertainty=False),
+    "phase": Variant(weights.FUSION_NET_PHASE, base="phase"),
 }
 
 SIZE_MULTIPLE = 32
@@ -72,11 +83,11 @@ class FusionInterpolator(nn.Module):
         self.adacof.load_state_dict(weights.load_state_dict(weights.ADACOF))
         self.phase_net = PhaseNet()
         self.phase_net.load_state_dict(weights.load_state_dict(weights.PHASE_NET))
-        default_weights, options = FUSION_VARIANTS[variant]
-        self.fusion_net = FusionNet(**options)
+        chosen = FUSION_VARIANTS[variant]
+        self.fusion_net = FusionNet(chosen.use_uncertainty, chosen.base)
         if pretrained_fusion or fusion_weights:
             self.fusion_net.load_state_dict(
-                weights.load_state_dict(fusion_weights or default_weights)
+                weights.load_state_dict(fusion_weights or chosen.weights)
             )
         self.to(self.device).eval()
 
@@ -89,15 +100,17 @@ class FusionInterpolator(nn.Module):
         frame1, frame2 = self._pad(frame1), self._pad(frame2)
         parts = self.predict_parts(frame1, frame2)
         fusion = self.fuse(parts)
-        baseline = self.pyramid_baseline(parts) if with_baseline else None
 
-        def crop(x):
-            return None if x is None else x[..., :height, :width].clamp(0, 1)
+        def crop(x: torch.Tensor) -> torch.Tensor:
+            return x[..., :height, :width].clamp(0, 1)
 
         return Interpolation(
-            crop(fusion), crop(parts.adacof), crop(parts.phase), crop(parts.uncertainty),
-            crop(baseline),
-        )  # fmt: skip
+            fusion=crop(fusion),
+            adacof=crop(parts.adacof),
+            phase=crop(parts.phase),
+            uncertainty=crop(parts.uncertainty),
+            baseline=crop(self.pyramid_baseline(parts)) if with_baseline else None,
+        )
 
     def fuse(self, parts: Predictions) -> torch.Tensor:
         return self.fusion_net(
@@ -144,11 +157,13 @@ class FusionInterpolator(nn.Module):
         )
         return lab_to_rgb(self._reconstruct(mixed))
 
-    def _uncertainty(self, adacof, phase):
+    def _uncertainty(
+        self, adacof: torch.Tensor, phase: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Two maps of where the predictions disagree, each ``(N, 1, H, W)`` in [0, 1]."""
         values_ada, values_phase = self._decompose(torch.cat([adacof, phase])).split(2)
 
-        def image_of(values):
+        def image_of(values: PyramidValues) -> torch.Tensor:
             return self._reconstruct(values).mean(1)
 
         # Coarse disagreement that stands out locally hints at AdaCoF artifacts.
@@ -173,7 +188,9 @@ class FusionInterpolator(nn.Module):
         return F.pad(frame, pad, mode="replicate") if any(pad) else frame
 
 
-def _filter2d(batch: torch.Tensor, function, **options) -> torch.Tensor:
+def _filter2d(
+    batch: torch.Tensor, function: Callable[..., np.ndarray], **options: Any
+) -> torch.Tensor:
     filtered = [function(image, **options) for image in batch.cpu().numpy()]
     return torch.from_numpy(np.stack(filtered)).to(batch.device)
 
@@ -187,7 +204,7 @@ def _median_filter(image: np.ndarray, size: int) -> np.ndarray:
     count = max(1, min(os.cpu_count() or 1, height // (2 * size)))
     edges = np.linspace(0, height, count + 1, dtype=int)
 
-    def filter_strip(start, stop):
+    def filter_strip(start: int, stop: int) -> np.ndarray:
         top = max(0, start - size)
         return median_filter(image[top : stop + size], size=size)[start - top : stop - top]
 

@@ -1,15 +1,13 @@
 __pycache__/
 *.egg-info/
 .venv/
+.mypy_cache/
 .pytest_cache/
 .ruff_cache/
 .vscode/
+.DS_Store
 dist/
 
 # Datasets and results
-Trainset/
-Testset/*
-!Testset/*.mp4
-Evaluation/
-output*/
-/output*.png
+datasets/
+output*

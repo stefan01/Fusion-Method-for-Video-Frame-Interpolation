@@ -1,12 +1,18 @@
 """Reading and writing images, image folders and videos as RGB tensors."""
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 import torch
 from PIL import Image
+
+if TYPE_CHECKING:
+    from typing_extensions import Self
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
@@ -86,7 +92,7 @@ class FrameWriter:
         self.target = Path(target)
         self.fps = fps
         self.count = 0
-        self._video = None
+        self._video: cv2.VideoWriter | None = None
         self._as_images = not self.target.suffix
         if not self._as_images and self.target.suffix.lower() != ".mp4":
             raise ValueError("Output has to be an .mp4 file or a folder.")
@@ -106,10 +112,10 @@ class FrameWriter:
             self._video.write(cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
         self.count += 1
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, *_: object) -> None:
         if self._video is not None:
             self._video.release()
 

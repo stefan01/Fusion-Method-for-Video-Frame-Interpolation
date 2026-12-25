@@ -47,7 +47,7 @@ class PyramidValues:
     def finest(self, levels: int) -> PyramidValues:
         """Keep the high-pass residual and the ``levels`` finest levels, zero the rest."""
 
-        def keep(group):
+        def keep(group: list[torch.Tensor]) -> list[torch.Tensor]:
             return [t if i < levels else torch.zeros_like(t) for i, t in enumerate(group)]
 
         return PyramidValues(
@@ -58,7 +58,7 @@ class PyramidValues:
         """Keep the low-pass residual and the ``levels`` coarsest levels, zero the rest."""
         first = len(self.phase) - levels
 
-        def keep(group):
+        def keep(group: list[torch.Tensor]) -> list[torch.Tensor]:
             return [t if i >= first else torch.zeros_like(t) for i, t in enumerate(group)]
 
         return PyramidValues(
@@ -66,7 +66,7 @@ class PyramidValues:
         )
 
     def abs_difference(self, other: PyramidValues) -> PyramidValues:
-        def diff(a, b):
+        def diff(a: list[torch.Tensor], b: list[torch.Tensor]) -> list[torch.Tensor]:
             return [(x - y).abs() for x, y in zip(a, b, strict=True)]
 
         return PyramidValues(
@@ -158,9 +158,9 @@ class SteerablePyramid:
         x, y = _raised_cosine()
         high_y, low_y = np.sqrt(y), np.sqrt(1 - y)
 
-        def lookup(grid, values, positions, dtype=torch.float32):
+        def lookup(grid: np.ndarray, values: np.ndarray, positions: np.ndarray) -> torch.Tensor:
             mask = np.interp(grid.ravel(), positions, values).reshape(grid.shape)
-            return torch.from_numpy(mask).to(self.device, dtype)
+            return torch.from_numpy(mask).to(self.device, torch.float32)
 
         high = lookup(log_radius, high_y, x)
         low = lookup(log_radius, low_y, x)
@@ -173,7 +173,7 @@ class SteerablePyramid:
         lobe = np.sqrt(norm) * np.cos(lut) ** order
         one_sided = 2 * lobe * (np.abs((lut + np.pi) % (2 * np.pi) - np.pi) < np.pi / 2)
 
-        def oriented(radial, lobes, factor):
+        def oriented(radial: torch.Tensor, lobes: np.ndarray, factor: complex) -> torch.Tensor:
             masks = [
                 lookup(angle, lobes, lut + np.pi * b / self.bands) * radial
                 for b in range(self.bands)
@@ -186,7 +186,7 @@ class SteerablePyramid:
             radial = lookup(log_radius, high_y, x)
             analysis = oriented(radial, one_sided, (-1j) ** order)
             synthesis = oriented(radial, lobe, 1j**order)
-            crop = tuple(self._center_crop(size) for size in log_radius.shape)
+            crop = (self._center_crop(log_radius.shape[0]), self._center_crop(log_radius.shape[1]))
             log_radius, angle = log_radius[crop], angle[crop]
             levels.append(_Level(analysis, synthesis, crop, lookup(log_radius, low_y, x)))
         return _Filters(high, low, levels)
@@ -207,7 +207,7 @@ def _ifft(x: torch.Tensor) -> torch.Tensor:
 
 
 def _polar_grid(height: int, width: int) -> tuple[np.ndarray, np.ndarray]:
-    def axis(n):
+    def axis(n: int) -> np.ndarray:
         return np.linspace(-(n // 2) / (n / 2), (n // 2) / (n / 2) - (1 - n % 2) * 2 / n, num=n)
 
     xv, yv = np.meshgrid(axis(width), axis(height))

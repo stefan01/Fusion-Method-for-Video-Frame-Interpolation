@@ -59,7 +59,7 @@ def test_video_to_mp4_and_folder(tmp_path, sequence):
 def test_evaluate(tmp_path, sequence):
     output = tmp_path / "evaluation"
     main(["evaluate", str(sequence), "-o", str(output), "--crop", "96"])
-    with open(output / "metrics.csv") as file:
+    with (output / "metrics.csv").open() as file:
         rows = list(csv.DictReader(file))
     assert {row["method"] for row in rows} == {"adacof", "phase", "baseline", "fusion"}
     assert all(float(row["psnr"]) > 20 for row in rows)

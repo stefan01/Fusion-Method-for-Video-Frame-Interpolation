@@ -6,17 +6,14 @@ from collections.abc import Iterator
 from itertools import islice
 from pathlib import Path
 
-import matplotlib
 import numpy as np
 import piq
 import torch
+from matplotlib.figure import Figure
 from tqdm import tqdm
 
 from fusion_vfi.frames import center_crop, count_frames, read_frames, read_image, to_uint8
-from fusion_vfi.pipeline import FusionInterpolator
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+from fusion_vfi.pipeline import FusionInterpolator, Interpolation
 
 METHODS = ("adacof", "phase", "baseline", "fusion")
 Triplet = tuple[str, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -72,7 +69,7 @@ def evaluate(
     if not rows:
         raise ValueError("Nothing to evaluate")
 
-    with open(output / "metrics.csv", "w", newline="") as file:
+    with (output / "metrics.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0])
         writer.writeheader()
         writer.writerows(rows)
@@ -92,7 +89,9 @@ def summarize(rows: list[dict]) -> dict[tuple[str, str], dict[str, float]]:
     }
 
 
-def _measure(prediction, target, perceptual) -> dict[str, float]:
+def _measure(
+    prediction: torch.Tensor, target: torch.Tensor, perceptual: torch.nn.Module | None
+) -> dict[str, float]:
     metrics = {
         "psnr": piq.psnr(prediction, target),
         "ssim": piq.ssim(prediction, target),
@@ -103,9 +102,10 @@ def _measure(prediction, target, perceptual) -> dict[str, float]:
     return {name: float(value) for name, value in metrics.items()}
 
 
-def _save_comparison(path: Path, target, result) -> None:
+def _save_comparison(path: Path, target: torch.Tensor, result: Interpolation) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    figure, axes = plt.subplots(2, len(METHODS) + 1, figsize=(4 * len(METHODS) + 4, 8))
+    figure = Figure(figsize=(4 * len(METHODS) + 4, 8))
+    axes = figure.subplots(2, len(METHODS) + 1)
     axes[0, 0].imshow(to_uint8(target))
     axes[0, 0].set_title("target")
     for column, method in enumerate(METHODS, start=1):
@@ -118,18 +118,16 @@ def _save_comparison(path: Path, target, result) -> None:
         axis.axis("off")
     figure.colorbar(shown, ax=axes[1, 0], location="left", label="absolute error (of 255)")
     figure.savefig(path, bbox_inches="tight")
-    plt.close(figure)
 
 
 def _save_summary(path: Path, rows: list[dict]) -> None:
     summary = summarize(rows)
     datasets = list(dict.fromkeys(row["dataset"] for row in rows))
     metrics = list(rows[0])[3:]
-    figure, axes = plt.subplots(
-        len(metrics), figsize=(4 + 1.2 * len(datasets), 3 * len(metrics)), sharex=True
-    )
+    figure = Figure(figsize=(4 + 1.2 * len(datasets), 3 * len(metrics)))
+    axes = figure.subplots(len(metrics), sharex=True, squeeze=False)[:, 0]
     width = 0.8 / len(METHODS)
-    for axis, metric in zip(np.atleast_1d(axes), metrics, strict=True):
+    for axis, metric in zip(axes, metrics, strict=True):
         for index, method in enumerate(METHODS):
             values = [summary[dataset, method][metric] for dataset in datasets]
             positions = np.arange(len(datasets)) + (index - (len(METHODS) - 1) / 2) * width
@@ -138,6 +136,5 @@ def _save_summary(path: Path, rows: list[dict]) -> None:
         axis.grid(axis="y", alpha=0.3)
         axis.set_axisbelow(True)
     axis.set_xticks(range(len(datasets)), datasets, rotation=30, ha="right")
-    np.atleast_1d(axes)[0].legend(loc="upper left", bbox_to_anchor=(1, 1))
+    axes[0].legend(loc="upper left", bbox_to_anchor=(1, 1))
     figure.savefig(path, bbox_inches="tight")
-    plt.close(figure)

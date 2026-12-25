@@ -18,7 +18,7 @@ class FusionNet(nn.Module):
         self.use_uncertainty = use_uncertainty
         self.base = base
 
-        def conv(c_in, c_out, kernel_size):
+        def conv(c_in: int, c_out: int, kernel_size: int) -> nn.Conv2d:
             padding = kernel_size // 2
             return nn.Conv2d(c_in, c_out, kernel_size, padding=padding, padding_mode="reflect")
 
@@ -31,7 +31,14 @@ class FusionNet(nn.Module):
             [conv(128, 64, 5), conv(64, 32, 5), nn.Conv2d(32, 3, 1)]
         )
 
-    def forward(self, cascade, adacof, phase, lab_frames, uncertainty) -> torch.Tensor:
+    def forward(
+        self,
+        cascade: torch.Tensor,
+        adacof: torch.Tensor,
+        phase: torch.Tensor,
+        lab_frames: torch.Tensor,
+        uncertainty: torch.Tensor,
+    ) -> torch.Tensor:
         inputs = [cascade, adacof, phase, lab_frames]
         if self.use_uncertainty:
             inputs.append(uncertainty)
